@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Pixel Islands",
+    "slug": "pixel-islands",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0a0a"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.pixelislands.app",
+      "infoPlist": {
+        "NSMotionUsageDescription": "Pixel Islands uses motion sensors to count your steps and grow your island.",
+        "NSHealthShareUsageDescription": "Pixel Islands reads your step count to grow your island."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0a0a0a"
+      },
+      "edgeToEdgeEnabled": true,
+      "package": "com.pixelislands.app",
+      "permissions": [
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.HIGH_SAMPLING_RATE_SENSORS"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Pixel Islands uses motion sensors to count your steps."
+        }
+      ]
+    ]
+  }
+}
