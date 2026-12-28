@@ -5,7 +5,7 @@ import HourlyChart from "../components/HourlyChart";
 import { useMetrics } from "../hooks/useMetrics";
 
 export default function StatsScreen({
-  steps, settings, theme, streak, weekData, hourlySteps, stepTracker,
+  steps, settings, theme, streak, bestStreak, unlockedCount, weekData, hourlySteps, stepTracker,
 }) {
   const t = THEMES[theme];
   const goal = settings.goal;
@@ -27,8 +27,8 @@ export default function StatsScreen({
           <Text style={{ fontSize: 22 }}>🔥</Text>
         </View>
         <View>
-          <Text style={styles.streakValue}>{streak} days</Text>
-          <Text style={styles.streakSub}>Current streak · Best: 24 days</Text>
+          <Text style={styles.streakValue}>{streak} {streak === 1 ? "day" : "days"}</Text>
+          <Text style={styles.streakSub}>Current streak · Best: {bestStreak}</Text>
         </View>
       </View>
 
@@ -55,7 +55,7 @@ export default function StatsScreen({
         {[
           { label: "This Week", value: weekTotal.toLocaleString(), sub: "steps", color: t.accent },
           { label: "Daily Avg", value: weekAvg.toLocaleString(), sub: "steps", color: "#38bdf8" },
-          { label: "Islands Grown", value: "7", sub: "total", color: "#a78bfa" },
+          { label: "Unlocked", value: `${unlockedCount}`, sub: `of ${Object.keys(THEMES).length} islands`, color: "#a78bfa" },
           { label: "Best Day", value: bestDay.toLocaleString(), sub: "steps", color: "#f472b6" },
         ].map((stat) => (
           <View key={stat.label} style={styles.statCard}>

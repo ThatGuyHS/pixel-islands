@@ -48,6 +48,7 @@ export default function App() {
   const [manualSteps, setManualSteps] = useState(0);
   const [theme, setTheme] = useState("forest");
   const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
   const [weekData, setWeekData] = useState([0, 0, 0, 0, 0, 0, 0]);
   const [hourlySteps, setHourlySteps] = useState(new Array(24).fill(0));
   const [unlockedThemes, setUnlockedThemes] = useState(["forest"]);
@@ -80,6 +81,7 @@ export default function App() {
       setManualSteps(savedSteps.steps);
       setHourlySteps(savedHourly);
       setStreak(savedStreak.current || 0);
+      setBestStreak(savedStreak.best || 0);
       setUnlockedThemes(savedThemes);
 
       // Build week data from history
@@ -127,6 +129,7 @@ export default function App() {
     loadStreak().then((streakData) => {
       const updated = calculateStreak(streakData, steps, settings.goal);
       setStreak(updated.current);
+      setBestStreak(updated.best);
       saveStreak(updated);
     });
 
@@ -222,6 +225,7 @@ export default function App() {
                 <StatsScreen
                   steps={steps} settings={settings} theme={theme} streak={streak}
                   weekData={liveWeekData} hourlySteps={hourlySteps} stepTracker={stepTracker}
+                  bestStreak={bestStreak} unlockedCount={unlockedThemes.length}
                 />
               </SafeAreaView>
             )}

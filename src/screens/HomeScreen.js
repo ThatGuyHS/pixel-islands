@@ -199,7 +199,7 @@ export default function HomeScreen({
                   { color: isToday ? t.accent : "rgba(255,255,255,0.3)", fontWeight: isToday ? "700" : "500" },
                 ]}
               >
-                {WEEK_DAYS[i]}
+                {WEEK_DAYS[(new Date().getDay() + i) % 7]}
               </Text>
             </View>
           );
