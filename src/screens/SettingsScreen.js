@@ -2,11 +2,9 @@ import React, { useState } from "react";
 import {
   View, Text, ScrollView, StyleSheet, TouchableOpacity, Switch, Alert,
 } from "react-native";
-import Slider from "@react-native-community/slider";
 import { THEMES, THEME_ORDER } from "../constants/theme";
 
-// Note: @react-native-community/slider may need to be installed separately.
-// Fallback: we use a simple custom slider if the import fails.
+// Custom slider (no external dependency needed)
 function SimpleSlider({ value, min, max, step, onValueChange, accent }) {
   const pct = ((value - min) / (max - min)) * 100;
   return (

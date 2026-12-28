@@ -1,20 +1,30 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Platform } from "react-native";
-import { Pedometer, Accelerometer } from "expo-sensors";
+
+// Sensors are native-only — guard the import for web
+let Pedometer = null;
+let Accelerometer = null;
+const isWeb = Platform.OS === "web";
+if (!isWeb) {
+  try {
+    const sensors = require("expo-sensors");
+    Pedometer = sensors.Pedometer;
+    Accelerometer = sensors.Accelerometer;
+  } catch {}
+}
 
 /**
  * Hybrid step tracker:
- * 1. Primary: expo-sensors Pedometer (uses CMPedometer on iOS / Google Fit on Android)
+ * 1. Primary: expo-sensors Pedometer (CMPedometer on iOS / Google Fit on Android)
  * 2. Fallback: Raw accelerometer with peak-detection algorithm
- *
- * Returns combined step count, activity state, and cadence.
+ * 3. On web: sensors unavailable — returns a no-op tracker
  */
 export function useStepTracker() {
-  const [pedometerAvailable, setPedometerAvailable] = useState(null);
+  const [pedometerAvailable, setPedometerAvailable] = useState(isWeb ? false : null);
   const [pedometerSteps, setPedometerSteps] = useState(0);
   const [accelSteps, setAccelSteps] = useState(0);
   const [isTracking, setIsTracking] = useState(false);
-  const [activityState, setActivityState] = useState("idle"); // idle | walking | running
+  const [activityState, setActivityState] = useState("idle");
   const [cadence, setCadence] = useState(0);
 
   const subscriptionsRef = useRef([]);
@@ -26,7 +36,6 @@ export function useStepTracker() {
     lastPeakValue: -Infinity,
     isRising: false,
     recentStepTimes: [],
-    // Tuned thresholds
     peakThreshold: 1.2,
     valleyThreshold: 0.8,
     minInterval: 280,
@@ -35,117 +44,112 @@ export function useStepTracker() {
 
   // ─── Check Pedometer availability ────────────────────────────────
   useEffect(() => {
+    if (!Pedometer) return;
     let mounted = true;
-    Pedometer.isAvailableAsync().then((available) => {
-      if (mounted) setPedometerAvailable(available);
-    });
+    Pedometer.isAvailableAsync()
+      .then((available) => { if (mounted) setPedometerAvailable(available); })
+      .catch(() => { if (mounted) setPedometerAvailable(false); });
     return () => { mounted = false; };
   }, []);
 
   // ─── Start native pedometer ──────────────────────────────────────
   const startPedometer = useCallback(() => {
-    // Subscribe to live step updates
-    const sub = Pedometer.watchStepCount((result) => {
-      setPedometerSteps(result.steps);
-    });
-    subscriptionsRef.current.push(sub);
+    if (!Pedometer) return;
+    try {
+      const sub = Pedometer.watchStepCount((result) => {
+        setPedometerSteps(result.steps);
+      });
+      subscriptionsRef.current.push(sub);
+    } catch {}
 
-    // Also get today's historical steps (backfill from HealthKit/Google Fit)
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    Pedometer.getStepCountAsync(start, new Date()).then((result) => {
-      if (result?.steps) {
-        setPedometerSteps((prev) => Math.max(prev, result.steps));
-      }
-    }).catch(() => {});
+    Pedometer.getStepCountAsync(start, new Date())
+      .then((result) => {
+        if (result?.steps) setPedometerSteps((prev) => Math.max(prev, result.steps));
+      })
+      .catch(() => {});
   }, []);
 
   // ─── Start accelerometer fallback ────────────────────────────────
   const startAccelerometer = useCallback(() => {
-    Accelerometer.setUpdateInterval(20); // 50Hz sampling
+    if (!Accelerometer) return;
+    try {
+      Accelerometer.setUpdateInterval(20);
 
-    const sub = Accelerometer.addListener(({ x, y, z }) => {
-      const state = accelStateRef.current;
-      const now = Date.now();
+      const sub = Accelerometer.addListener(({ x, y, z }) => {
+        const state = accelStateRef.current;
+        const now = Date.now();
+        const mag = Math.sqrt(x * x + y * y + z * z);
 
-      // expo-sensors accelerometer returns values in g (1g = 9.8m/s²)
-      // At rest, total magnitude ≈ 1g
-      const mag = Math.sqrt(x * x + y * y + z * z);
+        state.buffer.push(mag);
+        if (state.buffer.length > state.bufferSize) state.buffer.shift();
+        const smoothed = state.buffer.reduce((a, b) => a + b, 0) / state.buffer.length;
 
-      // Low-pass filter
-      state.buffer.push(mag);
-      if (state.buffer.length > state.bufferSize) state.buffer.shift();
-      const smoothed = state.buffer.reduce((a, b) => a + b, 0) / state.buffer.length;
+        if (smoothed > state.lastPeakValue) { state.lastPeakValue = smoothed; state.isRising = true; }
+        if (smoothed < state.lastValleyValue) { state.lastValleyValue = smoothed; }
 
-      // Track peak
-      if (smoothed > state.lastPeakValue) {
-        state.lastPeakValue = smoothed;
-        state.isRising = true;
-      }
-      if (smoothed < state.lastValleyValue) {
-        state.lastValleyValue = smoothed;
-      }
-
-      // Detect step: rising→falling, peak above threshold, valley below threshold
-      if (
-        state.isRising &&
-        smoothed < state.lastPeakValue - 0.1 &&
-        state.lastPeakValue > state.peakThreshold &&
-        state.lastValleyValue < state.valleyThreshold &&
-        now - state.lastPeakTime > state.minInterval
-      ) {
-        const elapsed = now - state.lastPeakTime;
-        if (elapsed < state.maxInterval || state.lastPeakTime === 0) {
-          setAccelSteps((s) => s + 1);
-
-          // Cadence tracking
-          state.recentStepTimes.push(now);
-          state.recentStepTimes = state.recentStepTimes.filter((t) => now - t < 10000);
-
-          if (state.recentStepTimes.length >= 2) {
-            const span =
-              state.recentStepTimes[state.recentStepTimes.length - 1] -
-              state.recentStepTimes[0];
-            if (span > 0) {
-              const spm = Math.round(((state.recentStepTimes.length - 1) / span) * 60000);
-              setCadence(spm);
-              setActivityState(spm >= 140 ? "running" : "walking");
+        if (
+          state.isRising &&
+          smoothed < state.lastPeakValue - 0.1 &&
+          state.lastPeakValue > state.peakThreshold &&
+          state.lastValleyValue < state.valleyThreshold &&
+          now - state.lastPeakTime > state.minInterval
+        ) {
+          const elapsed = now - state.lastPeakTime;
+          if (elapsed < state.maxInterval || state.lastPeakTime === 0) {
+            setAccelSteps((s) => s + 1);
+            state.recentStepTimes.push(now);
+            state.recentStepTimes = state.recentStepTimes.filter((t) => now - t < 10000);
+            if (state.recentStepTimes.length >= 2) {
+              const span = state.recentStepTimes[state.recentStepTimes.length - 1] - state.recentStepTimes[0];
+              if (span > 0) {
+                const spm = Math.round(((state.recentStepTimes.length - 1) / span) * 60000);
+                setCadence(spm);
+                setActivityState(spm >= 140 ? "running" : "walking");
+              }
             }
           }
+          state.lastPeakTime = now;
+          state.lastPeakValue = -Infinity;
+          state.lastValleyValue = Infinity;
+          state.isRising = false;
         }
 
-        state.lastPeakTime = now;
-        state.lastPeakValue = -Infinity;
-        state.lastValleyValue = Infinity;
-        state.isRising = false;
-      }
+        if (now - state.lastPeakTime > 3000 && state.lastPeakTime > 0) {
+          setActivityState("idle");
+          setCadence(0);
+        }
+      });
 
-      // Idle detection: no step for 3 seconds
-      if (now - state.lastPeakTime > 3000 && state.lastPeakTime > 0) {
-        setActivityState("idle");
-        setCadence(0);
-      }
-    });
-
-    subscriptionsRef.current.push(sub);
+      subscriptionsRef.current.push(sub);
+    } catch {}
   }, []);
 
   // ─── Public API ──────────────────────────────────────────────────
   const startTracking = useCallback(async () => {
     if (isTracking) return;
 
-    // Request permissions
-    const { status } = await Pedometer.requestPermissionsAsync().catch(() => ({ status: "denied" }));
-
-    if (status === "granted" && pedometerAvailable) {
-      startPedometer();
+    // On web, sensors don't exist — just mark as "tracking" (manual-only mode)
+    if (isWeb) {
+      setIsTracking(true);
+      return;
     }
 
-    // Always start accelerometer as supplement (for cadence/activity detection)
-    // and as fallback if pedometer not available
-    const accelPerm = await Accelerometer.requestPermissionsAsync().catch(() => ({ status: "denied" }));
-    if (accelPerm.status === "granted") {
-      startAccelerometer();
+    // Request pedometer permissions
+    if (Pedometer) {
+      try {
+        const { status } = await Pedometer.requestPermissionsAsync();
+        if (status === "granted" && pedometerAvailable) startPedometer();
+      } catch {}
+    }
+
+    // Request accelerometer permissions
+    if (Accelerometer) {
+      try {
+        const { status } = await Accelerometer.requestPermissionsAsync();
+        if (status === "granted") startAccelerometer();
+      } catch {}
     }
 
     setIsTracking(true);
@@ -153,7 +157,7 @@ export function useStepTracker() {
 
   const stopTracking = useCallback(() => {
     subscriptionsRef.current.forEach((sub) => {
-      if (sub && sub.remove) sub.remove();
+      try { if (sub && sub.remove) sub.remove(); } catch {}
     });
     subscriptionsRef.current = [];
     setIsTracking(false);
@@ -165,13 +169,11 @@ export function useStepTracker() {
   useEffect(() => {
     return () => {
       subscriptionsRef.current.forEach((sub) => {
-        if (sub && sub.remove) sub.remove();
+        try { if (sub && sub.remove) sub.remove(); } catch {}
       });
     };
   }, []);
 
-  // Return the best step count available
-  // Pedometer is authoritative when available; accel is fallback
   const sensorSteps = pedometerAvailable ? Math.max(pedometerSteps, accelSteps) : accelSteps;
 
   return {

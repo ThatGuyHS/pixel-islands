@@ -3,8 +3,14 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Dimensions, ScrollView, Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Haptics from "expo-haptics";
 import { THEMES, ISLAND_STAGES, WEEK_DAYS } from "../constants/theme";
+
+// Safe haptics wrapper — expo-haptics can be unavailable on web/simulator
+let Haptics = null;
+try { Haptics = require("expo-haptics"); } catch {}
+const hapticImpact = (style) => {
+  try { Haptics?.impactAsync?.(style); } catch {}
+};
 import PixelIsland from "../components/PixelIsland";
 import CircularProgress from "../components/CircularProgress";
 import ActivityPulse from "../components/ActivityPulse";
@@ -41,12 +47,12 @@ export default function HomeScreen({
   }, []);
 
   const handleAddSteps = useCallback((n) => {
-    if (settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (settings.haptics) hapticImpact(Haptics?.ImpactFeedbackStyle?.Light);
     onAddSteps(n);
   }, [onAddSteps, settings.haptics]);
 
   const handleToggleTracking = useCallback(async () => {
-    if (settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (settings.haptics) hapticImpact(Haptics?.ImpactFeedbackStyle?.Medium);
     if (stepTracker.isTracking) {
       stepTracker.stopTracking();
     } else {

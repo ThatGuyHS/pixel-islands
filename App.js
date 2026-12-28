@@ -4,7 +4,12 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { View, Text, AppState } from "react-native";
-import * as Haptics from "expo-haptics";
+// Safe haptics — can be unavailable on web/simulator
+let Haptics = null;
+try { Haptics = require("expo-haptics"); } catch {}
+const hapticImpact = (style) => {
+  try { Haptics?.impactAsync?.(style); } catch {}
+};
 
 import { DEFAULT_SETTINGS, THEMES, THEME_ORDER } from "./src/constants/theme";
 import {
@@ -29,6 +34,12 @@ const navTheme = {
     text: "#fff",
     border: "rgba(255,255,255,0.05)",
     notification: "#4ade80",
+  },
+  fonts: {
+    regular: { fontFamily: "System", fontWeight: "400" },
+    medium: { fontFamily: "System", fontWeight: "500" },
+    bold: { fontFamily: "System", fontWeight: "700" },
+    heavy: { fontFamily: "System", fontWeight: "900" },
   },
 };
 
@@ -153,7 +164,7 @@ export default function App() {
   const handleSelectTheme = useCallback((key) => {
     setTheme(key);
     saveSettings({ ...settings, theme: key });
-    if (settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (settings.haptics) hapticImpact(Haptics?.ImpactFeedbackStyle?.Light);
   }, [settings]);
 
   const t = THEMES[theme];
@@ -183,7 +194,8 @@ export default function App() {
             },
             tabBarActiveTintColor: t.accent,
             tabBarInactiveTintColor: "rgba(255,255,255,0.25)",
-            tabBarLabelStyle: { fontFamily: "Courier", fontSize: 10, fontWeight: "600" },
+            tabBarLabelStyle: { fontSize: 10, fontWeight: "600" },
+            tabBarIconStyle: { marginBottom: -2 },
           }}
         >
           <Tab.Screen
